@@ -1,0 +1,118 @@
+---
+title: "FR Improvement Poll Analysis"
+author: "Constance Streitman"
+format:
+  html:
+    code-fold: true 
+    toc: true       
+    toc-depth: 2
+execute:
+  echo: true
+  warning: false
+  message: false
+editor: visual
+---
+
+```{r setup, include=FALSE}
+#regular libraries
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(forcats)
+library(ggplot2)
+```
+
+## Overview
+
+This report summarizes **97 survey responses** and compares three different scoring systems, used to show how different systems of ranked-choice voting affect the end results. Here, I polled players of the petsite Flight Rising as to what improvements/additions they would most like to see from the game developers.
+
+My poll post was on the "Flight Rising Discussion" subforum of the Flight Rising forums, and my post linked to a poll on Google Forms, from which I exported a Google Sheet with automated results.
+
+## Methodology, Biases, and Flaws
+
+My poll had pre-selected options to choose from, but contained a wide array, >50 answer choices. I also included a "other - fill in the blank" option, and if two people wrote the same thing in the blank, I would add it as an official answer choice.
+
+Another potential bias factor is simply the order of the answer choices—I broke the options down into several categories, and it's known people are more likely to pick something from the top of a list rather than the middle or bottom, an example of this phenomenon being the "F-shaped resume". This is particularly notable since the top result was also first or second on the list of options within its category.
+
+A few other flaws or potential for bias are the subforum where the poll was placed: the only people in the "Flight Rising Discussion" subforum are people who want to talk about Flight Rising. People who stick to sales subforums might prefer improvements to the sale experience or to easing the acquisition of certain goods, but they wouldn't be the ones to see my poll. Similarly, there are players who simply don't use forums at all due to stranger danger, social anxiety, or bad experience with cyber-stalking—these people might favor improvements to privacy functions in the game, such as taking their name off the user search feature or not allowing non-friends to message them, but these people wouldn't venture into the forums to answer this poll.
+
+As for the ranked-choice voting method, I think an analogy is the best way to explain it the theory behind each scoring system. So, take a GPA scale: a 4 is an A, 3 a B, 2 a C. Yet the lower bound for a C is 70% in conventional systems. This therefore means that even though a C student got at least 70% of the score of an A student, their GPAs (2 vs 4) is only 50% of the A student's. Is that fair? I won't comment on that, but that was the idea here. Elaboration on the reasoning behind each specific grading scoring system will be contained below.
+
+To note, this RCV system is unlike real RCV as is used in elections like New York City. The purpose isn't to narrow down to one final candidate but to rather showcase the most favored game improvements out of sixty options.
+
+
+```{r file, include = FALSE}
+# Read CSV next to this .qmd
+raw <- read.csv("FRrawresults.csv", check.names = FALSE)
+
+# Detect the five rank columns: look for 'wish' and digits 1..5
+nm   <- names(raw)
+cand <- nm[grepl("wish", nm, ignore.case = TRUE)]
+digit <- function(x) as.integer(stringr::str_extract(tolower(x), "\\d+"))
+picked <- vapply(1:5, function(k){
+  m <- cand[digit(cand) == k]
+  if (length(m)) m[1] else NA_character_
+}, character(1))
+if (any(is.na(picked))) stop("Could not detect all five rank columns. Got: ", paste(picked, collapse=", "))
+
+# Clean data into rank1..rank5
+dat <- raw[, picked, drop=FALSE]
+names(dat) <- paste0("rank", 1:5)
+
+# Long form + scoring
+long <- dat |>
+  dplyr::mutate(resp_id = dplyr::row_number()) |>
+  tidyr::pivot_longer(dplyr::starts_with("rank"),
+                      names_to="rank", values_to="option", values_drop_na=TRUE) |>
+  dplyr::mutate(rank_num = as.integer(stringr::str_extract(rank, "\\d+")),
+                option   = stringr::str_squish(tolower(option)))
+
+score_sys1 <- c(5,4,3,2,1)
+score_sys2 <- c(10,9,8,7,6)
+score_sys3 <- c(1,1,1,1,1)
+
+scores <- long |>
+  dplyr::mutate(s1 = score_sys1[rank_num],
+                s2 = score_sys2[rank_num],
+                s3 = score_sys3[rank_num]) |>
+  dplyr::group_by(option) |>
+  dplyr::summarise(sys1_total=sum(s1), sys2_total=sum(s2), sys3_total=sum(s3), .groups="drop")
+```
+
+```{r, include = FALSE}
+plot_board <- function(tbl, score_col, title){
+  tbl %>%
+    arrange(desc(.data[[score_col]])) %>%
+    slice_head(n = 15) %>%
+    arrange(.data[[score_col]]) %>%
+    mutate(option = forcats::fct_inorder(option)) %>%
+    ggplot(aes(x = .data[[score_col]], y = option)) +
+    geom_col() +
+    labs(title = title, x = "Score", y = NULL) +
+    theme_minimal(base_size = 12)
+}
+```
+
+## Results
+#### Leaderboard #1
+This is the intuitive or "basic" system, functioning like a GPA but on a 5-scale instead of a 4-scale.
+
+```{r}
+plot_board(scores, "sys1_total", "(5–4–3–2–1): Top 15")
+```
+
+#### Leaderboard #2
+This is the scale that's based more off traditional grading, without morphing to GPA. The idea behind it is that to make it into someone's top 5 choices, they had to be the top 5 out of >50. So, someone's second choice is effectively 98% (49/50) of their first choice. Therefore, the previous scale could be considered less equitable, and the 10-to-6 system more representative of people's preferences.
+
+```{r}
+plot_board(scores, "sys2_total", "(10–9–8–7–6): Top 15")
+```
+
+#### Leaderboard #3
+By extension of the second school of thought: to make it into the top 5 at all, the answers chosen had to be in the top 90% (45/50) of a person's preferences. In that line of thought, it doesn't make sense at all for the 5th choice to only have 60% of the weight of the 1st choice. This weights everything at "1", to visualize the closeness of all the choices to one another.
+
+```{r}
+plot_board(scores, "sys3_total", "(1–1–1–1–1): Top 15")
+```
+
+------------------------------------------------------------------------
